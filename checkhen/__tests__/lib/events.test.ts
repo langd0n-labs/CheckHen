@@ -230,3 +230,39 @@ it('ignores authorless chat without the instructor flag, including hidden messag
   expect(foldEvents([message], scope).messages).toEqual([]);
   expect(foldEvents([message, event('02', 'CHAT_HIDDEN', { messageId: '01' }, '01')], scope).instructorMessages).toEqual([]);
 });
+
+it('shows a renamed student’s current chat name on all their messages, hidden ones too', () => {
+  const at = (ms: number, e: ParticipationEvent): ParticipationEvent => ({ ...e, createdAt: new Date(ms) });
+  const state = foldEvents(
+    [
+      at(1, event('01', 'CHECK_IN', { anonymousName: 'Swift Panda' })),
+      at(2, event('02', 'CHAT_MESSAGE', { message: 'First', anonymousName: 'Swift Panda' })),
+      at(3, event('03', 'CHAT_MESSAGE', { message: 'Second', anonymousName: 'Swift Panda' })),
+      at(4, { ...event('04', 'CHAT_HIDDEN', { messageId: '03' }, '03') }),
+      at(5, event('05', 'CHAT_NAME_CHANGED', { anonymousName: 'Night Owl' })),
+      at(6, { ...event('06', 'CHAT_MESSAGE', { message: 'Hi', anonymousName: 'Instructor', fromInstructor: true }), userId: null }),
+    ],
+    scope
+  );
+  expect(state.attendance[0].anonymousName).toBe('Night Owl');
+  expect(state.messages.map((m) => m.anonymousName)).toEqual(['Night Owl', 'Instructor']);
+  expect(state.instructorMessages.map((m) => [m.message, m.anonymousName])).toEqual([
+    ['First', 'Night Owl'],
+    ['Second', 'Night Owl'],
+    ['Hi', 'Instructor'],
+  ]);
+});
+
+it('keeps a chosen chat name when the student checks out and back in', () => {
+  const at = (ms: number, e: ParticipationEvent): ParticipationEvent => ({ ...e, createdAt: new Date(ms) });
+  const state = foldEvents(
+    [
+      at(1, event('01', 'CHECK_IN', { anonymousName: 'Swift Panda' })),
+      at(2, event('02', 'CHAT_NAME_CHANGED', { anonymousName: 'Night Owl' })),
+      at(3, event('03', 'CHECK_OUT')),
+      at(4, event('04', 'CHECK_IN', { anonymousName: 'Night Owl' })),
+    ],
+    scope
+  );
+  expect(state.attendance[0]).toMatchObject({ anonymousName: 'Night Owl', isPresent: true });
+});

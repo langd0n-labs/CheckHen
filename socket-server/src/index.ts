@@ -158,7 +158,8 @@ setInterval(() => {
 const notifications: Record<string, string> = {
   HAND_RAISED: "user-hand-update", HAND_LOWERED: "user-hand-update",
   HAND_ACKNOWLEDGED: "check-raised-hands", HAND_RATED: "check-raised-hands",
-  CHAT_MESSAGE: "fetch-messages", CHAT_HIDDEN: "fetch-messages", PACE_SIGNAL: "pace-signal-update",
+  CHAT_MESSAGE: "fetch-messages", CHAT_HIDDEN: "fetch-messages", CHAT_NAME_CHANGED: "fetch-messages",
+  PACE_SIGNAL: "pace-signal-update",
   PACE_RESET: "pace-signals-reset",
   EXAM_STARTED: "exam-status-update", EXAM_ENDED: "exam-status-update",
   EXAM_FAILED: "exam-status-update", EXAM_EXCUSED: "exam-status-update",

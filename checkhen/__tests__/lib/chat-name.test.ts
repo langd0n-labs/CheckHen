@@ -1,0 +1,37 @@
+import { ChatNameError, chatNameKey, madeUpChatName, normalizeChatName } from '@/lib/chat-name';
+
+it('trims and collapses spaces in a chosen name', () => {
+  expect(normalizeChatName('  Night   Owl \t')).toBe('Night Owl');
+});
+
+it('allows emoji, including joined emoji sequences', () => {
+  expect(normalizeChatName('Owl 🦉')).toBe('Owl 🦉');
+  expect(normalizeChatName('Fam 👨‍👩‍👧')).toBe('Fam 👨‍👩‍👧');
+});
+
+it.each([
+  ['an empty name', '   '],
+  ['a non-string', 42],
+  ['a right-to-left override', 'Owl‮wol'],
+  ['a control character', 'Owl\u0007'],
+  ['a name over 32 characters', 'x'.repeat(33)],
+])('refuses %s', (_label, raw) => {
+  expect(() => normalizeChatName(raw)).toThrow(ChatNameError);
+});
+
+it('counts characters, not UTF-16 units, toward the limit', () => {
+  expect(normalizeChatName('🦉'.repeat(32))).toBe('🦉'.repeat(32));
+});
+
+it('compares names without case or spacing differences', () => {
+  expect(chatNameKey(' Swift  PANDA ')).toBe(chatNameKey('swift panda'));
+});
+
+it('makes up a name that no name in use matches, ignoring case', () => {
+  const random = jest.spyOn(Math, 'random');
+  // First draw: adjective 0, animal 0 (Admiring Panda), taken in lower case. Then a free one.
+  random.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValueOnce(0.5).mockReturnValueOnce(0.5);
+  const name = madeUpChatName(['admiring panda']);
+  random.mockRestore();
+  expect(chatNameKey(name)).not.toBe('admiring panda');
+});

@@ -60,6 +60,11 @@ export default function StudentHelp() {
                 such as Swift Panda. Your instructor sees your real name.
               </Text>
               <Text>
+                To choose your own chat name, select your name at the top of the class page.
+                Everyone in the class sees it, and your instructor sees who chose it. It stays
+                for the rest of the course. Your instructor can reset it to a made-up name.
+              </Text>
+              <Text>
                 Your instructor can hide a message: it disappears for everyone, including the
                 projector. Your instructor can also mute you for the rest of the class; while you
                 are muted, you cannot send messages.

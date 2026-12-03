@@ -10,6 +10,7 @@ export type EventKind =
   | 'PACE_RESET'
   | 'CHAT_MESSAGE'
   | 'CHAT_HIDDEN'
+  | 'CHAT_NAME_CHANGED'
   | 'STUDENT_MUTED'
   | 'EXAM_STARTED'
   | 'EXAM_ENDED'
@@ -287,6 +288,9 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
         hideEventId: event.id,
       });
       messages.delete(id);
+    } else if (event.kind === 'CHAT_NAME_CHANGED' && userId) {
+      const entry = attendance.get(userId);
+      if (entry) attendance.set(userId, { ...entry, anonymousName: String(payload.anonymousName) });
     } else if (event.kind === 'STUDENT_MUTED' && userId) {
       mutedUsers.add(userId);
     } else if (event.kind === 'EXAM_STARTED') {
@@ -362,6 +366,15 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
       }
     }
   }
+  // A student's messages show the student's current chat name, so a reset also removes
+  // an earlier name from the messages posted under it.
+  const currentName = (message: { userId: string | null; anonymousName: string; fromInstructor?: true }) =>
+    (!message.fromInstructor && message.userId && attendance.get(message.userId)?.anonymousName) ||
+    message.anonymousName;
+  for (const [id, message] of Array.from(messages.entries()))
+    messages.set(id, { ...message, anonymousName: currentName(message) });
+  for (const [id, message] of Array.from(hiddenMessages.entries()))
+    hiddenMessages.set(id, { ...message, anonymousName: currentName(message) });
   const instructorMessages = [
     ...Array.from(messages.values(), (message) => ({
       ...message,

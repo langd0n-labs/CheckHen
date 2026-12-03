@@ -67,8 +67,17 @@ Exam mode does not need to allow a new Google sign-in.
 
 ### F1 Chat
 
-- Each student gets one anonymous name per class session, such as "Swift
-  Panda". The existing `anonymousNames` library generates it.
+- Each student gets an anonymous name at check-in, such as "Swift Panda". The
+  existing `anonymousNames` library generates it.
+- A student can choose their own chat name. The dialog warns that the whole
+  class sees it and the instructor sees who chose it; words are not filtered. A
+  chosen name must be unique among the students present, and cannot be
+  "Instructor" or the real name or nickname of anyone on the course roster or
+  staff. It carries over to the student's later sessions in the course.
+- The instructor can reset a student's chat name to a made-up one. The reset
+  ends the choice: the next session gives a new made-up name.
+- Messages show the author's current chat name, so a reset also replaces the
+  old name on earlier messages.
 - Store the real user with every message. Show the real name only in instructor
   interfaces.
 - The instructor can hide a message. Hiding writes a moderation event. It never

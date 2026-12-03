@@ -41,7 +41,12 @@ jest.mock('@/lib/event-store', () => ({
   ConflictError: jest.requireActual('@/lib/event-store').ConflictError,
 }));
 jest.mock('@/lib/prisma', () => ({
-  prisma: { course: { findUnique: jest.fn().mockResolvedValue(null) }, user: { findUnique: jest.fn(), findMany: jest.fn() } },
+  prisma: {
+    course: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: jest.fn(), findMany: jest.fn() },
+    // No chat name chosen earlier in the course.
+    participationEvent: { findFirst: jest.fn().mockResolvedValue(null) },
+  },
 }));
 jest.mock('@/lib/anonymousNames', () => ({ generateUniqueAnonymousName: jest.fn() }));
 jest.mock('@/lib/portal-binding', () => ({

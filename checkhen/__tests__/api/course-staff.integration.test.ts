@@ -21,6 +21,7 @@ const POST_ROUTES = [
   'hide-chat',
   'unhide-chat',
   'mute-student',
+  'reset-chat-name',
   'open-check',
   'close-check',
   'projection-ticket',

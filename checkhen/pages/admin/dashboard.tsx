@@ -450,6 +450,26 @@ export default function AdminDashboard() {
       });
   };
 
+  const resetChatName = async (userId: string) => {
+    const response = await fetch('/api/admin/reset-chat-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok)
+      notifications.show({
+        title: 'Error',
+        message: data.message || 'Could not reset the chat name',
+        color: 'red',
+      });
+    else
+      notifications.show({
+        title: 'Chat name reset',
+        message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
+      });
+  };
+
   const projectionTicket = async (): Promise<string | null> => {
     const response = await fetch('/api/admin/projection-ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
     if (!response.ok) {
@@ -1211,6 +1231,15 @@ export default function AdminDashboard() {
                           onClick={() => msg.userId && muteStudent(msg.userId)}
                         >
                           Mute student
+                        </Button>}
+                        {msg.userId && !msg.fromInstructor && <Button
+                          size="xs"
+                          variant="subtle"
+                          color="grape"
+                          aria-label={`Reset the chat name ${msg.anonymousName || ''} to a made-up name`}
+                          onClick={() => msg.userId && resetChatName(msg.userId)}
+                        >
+                          Reset name
                         </Button>}
                       </Group>
                     </Paper>

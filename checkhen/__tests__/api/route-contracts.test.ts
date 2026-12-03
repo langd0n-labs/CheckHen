@@ -38,6 +38,7 @@ const instructorMethod = (name: string) =>
     'send-chat',
     'unhide-chat',
     'mute-student',
+    'reset-chat-name',
     'open-check',
     'projection-ticket',
     'rate-hand-raise',

@@ -25,6 +25,7 @@ import fetchAllChat from '@/pages/api/admin/fetch-all-chat';
 import fetchInstructorCheck from '@/pages/api/admin/fetch-check';
 import hideChat from '@/pages/api/admin/hide-chat';
 import muteStudent from '@/pages/api/admin/mute-student';
+import resetChatName from '@/pages/api/admin/reset-chat-name';
 import openCheck from '@/pages/api/admin/open-check';
 import unhideChat from '@/pages/api/admin/unhide-chat';
 import demoResetRoute from '@/pages/api/demo/reset';
@@ -34,6 +35,7 @@ import checkOut from '@/pages/api/student/check-out';
 import fetchStudentCheck from '@/pages/api/student/fetch-check';
 import reBind from '@/pages/api/student/re-bind';
 import sendChat from '@/pages/api/student/send-chat';
+import setChatName from '@/pages/api/student/set-chat-name';
 import sendInstructorChat from '@/pages/api/admin/send-chat';
 import { studentChat, projectionChat } from '@/lib/chat-view';
 
@@ -1407,6 +1409,108 @@ integration('route → store → attendance fold', () => {
     expect((await request(muteStudent, { userId: user.id }))._getStatusCode()).toBe(200);
     expect((await request(sendChat, { message: 'Again?' }))._getStatusCode()).toBe(403);
     expect((await readState(prisma, scope)).mutedUsers).toEqual([user.id]);
+  });
+
+  describe('chat names', () => {
+    const request = async (handler: typeof checkIn, body: Record<string, unknown>) => {
+      const { req, res } = createMocks({ headers: { origin: 'https://checkhen.test', 'content-type': 'application/json' }, method: 'POST', query: scope, body });
+      await handler(req as any, res as any);
+      return res;
+    };
+    const as = (who: { id: string; email: string }, admin = false) =>
+      (requireScope as jest.Mock).mockResolvedValue({ user: who, selected, scope, admin });
+    const newStudent = async (data: { name?: string; displayName?: string } = {}) => {
+      const student = await prisma.user.create({ data: { email: `chat-${randomUUID()}@example.edu`, ...data } });
+      await prisma.rosterEntry.create({ data: { courseId: scope.courseId, userId: student.id } });
+      return student;
+    };
+    const nameOf = async (userId: string) =>
+      (await readState(prisma, scope)).attendance.find((entry) => entry.userId === userId)!.anonymousName;
+
+    it('lets a student choose a name and shows it on earlier messages', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(sendChat, { message: 'Before' }))._getStatusCode()).toBe(200);
+      const res = await request(setChatName, { name: '  Night   Owl ' });
+      expect(res._getStatusCode()).toBe(200);
+      expect(res._getJSONData()).toEqual({ anonymousName: 'Night Owl' });
+      expect(await nameOf(user.id)).toBe('Night Owl');
+      expect((await readState(prisma, scope)).messages.map((m) => m.anonymousName)).toEqual(['Night Owl']);
+      expect((await readEvents(prisma, scope)).at(-1)).toMatchObject({
+        kind: 'CHAT_NAME_CHANGED', userId: user.id, payload: { anonymousName: 'Night Owl' },
+      });
+    });
+
+    it('refuses a name in use, "Instructor", and a real name or nickname on the course', async () => {
+      const classmate = await newStudent({ name: 'Alisha Moreno', displayName: 'Ace' });
+      await prisma.user.update({ where: { id: user.id }, data: { name: 'Pat Doe' } });
+      await invoke(checkIn, '172.16.77.20');
+      as(classmate);
+      await invoke(checkIn, '172.16.77.21');
+      const taken = await nameOf(classmate.id);
+      as(user);
+      for (const name of [taken.toUpperCase(), 'instructor', 'alisha  moreno', 'ACE', 'Pat Doe']) {
+        const res = await request(setChatName, { name });
+        expect(res._getStatusCode()).toBe(409);
+      }
+      expect((await readEvents(prisma, scope)).some((e) => e.kind === 'CHAT_NAME_CHANGED')).toBe(false);
+      expect((await request(setChatName, { name: 'Owl\u202E' }))._getStatusCode()).toBe(409);
+    });
+
+    it('refuses a student who has not checked in', async () => {
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(400);
+    });
+
+    it('lets the instructor reset a name to a made-up one, on earlier messages too', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Rude Name' }))._getStatusCode()).toBe(200);
+      expect((await request(sendChat, { message: 'Hi' }))._getStatusCode()).toBe(200);
+      as(user, true);
+      const res = await request(resetChatName, { userId: user.id });
+      expect(res._getStatusCode()).toBe(200);
+      const made = res._getJSONData().anonymousName;
+      expect(made).not.toBe('Rude Name');
+      expect(made).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+      const state = await readState(prisma, scope);
+      expect(state.messages.map((m) => m.anonymousName)).toEqual([made]);
+      expect(JSON.stringify(state)).not.toContain('Rude Name');
+      expect((await readEvents(prisma, scope)).at(-1)).toMatchObject({
+        kind: 'CHAT_NAME_CHANGED', payload: { anonymousName: made, reset: true },
+      });
+      expect((await request(resetChatName, { userId: 'nobody' }))._getStatusCode()).toBe(404);
+    });
+
+    it('carries a chosen name to the next session of the course, until a reset', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(200);
+      const next = async () => {
+        selected = await prisma.class.create({ data: { courseId: scope.courseId, name: 'Next', duration: 60 } });
+        scope = { courseId: scope.courseId, classId: selected.id };
+        as(user);
+      };
+      await next();
+      await invoke(checkIn, '172.16.77.20');
+      expect(await nameOf(user.id)).toBe('Night Owl');
+      as(user, true);
+      expect((await request(resetChatName, { userId: user.id }))._getStatusCode()).toBe(200);
+      await next();
+      await invoke(checkIn, '172.16.77.20');
+      expect(await nameOf(user.id)).not.toBe('Night Owl');
+    });
+
+    it('makes up a name when the carried name belongs to someone present', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(200);
+      selected = await prisma.class.create({ data: { courseId: scope.courseId, name: 'Next', duration: 60 } });
+      scope = { courseId: scope.courseId, classId: selected.id };
+      const classmate = await newStudent();
+      as(classmate);
+      await invoke(checkIn, '172.16.77.21');
+      expect((await request(setChatName, { name: 'night owl' }))._getStatusCode()).toBe(200);
+      as(user);
+      await invoke(checkIn, '172.16.77.20');
+      expect(chatNameKeyOf(await nameOf(user.id))).not.toBe('night owl');
+    });
+    const chatNameKeyOf = (name: string) => name.toLowerCase();
   });
 
   it('continues past a failed expiry, skips legacy and empty classes, and stamps the lapse', async () => {

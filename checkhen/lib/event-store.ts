@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { generateUniqueAnonymousName } from './anonymousNames';
+import { ChatNameError, chatNameKey, madeUpChatName, reservedChatNames } from './chat-name';
 import { EventBudgetError, sessionEventBudget } from './event-budget';
 import { effectiveEvents, EventKind, EventScope, foldEvents, ParticipationEvent } from './events';
 
@@ -15,6 +15,7 @@ const kinds: EventKind[] = [
   'PACE_RESET',
   'CHAT_MESSAGE',
   'CHAT_HIDDEN',
+  'CHAT_NAME_CHANGED',
   'STUDENT_MUTED',
   'EXAM_STARTED',
   'EXAM_ENDED',
@@ -98,6 +99,7 @@ export function validatePayload(kind: EventKind, payload: Record<string, unknown
     requiredString('anonymousName');
   }
   if (kind === 'CHAT_HIDDEN') requiredString('messageId');
+  if (kind === 'CHAT_NAME_CHANGED' && payload.reset !== true) requiredString('anonymousName');
   if (kind === 'EXAM_STARTED') {
     requiredString('examId');
     if (
@@ -365,16 +367,24 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
       }
     } else if (
       current.attendance.some(
-        (entry) => entry.isPresent && entry.anonymousName === payload.anonymousName
+        (entry) =>
+          entry.isPresent &&
+          entry.userId !== input.userId &&
+          chatNameKey(entry.anonymousName) === chatNameKey(String(payload.anonymousName))
       )
     ) {
+      // A name carried over from an earlier session may now belong to someone present.
       payload = {
         ...payload,
-        anonymousName: generateUniqueAnonymousName(
+        anonymousName: madeUpChatName(
           current.attendance.filter((entry) => entry.isPresent).map((entry) => entry.anonymousName)
         ),
       };
     }
+    validatePayload(kind, payload);
+  }
+  if (kind === 'CHAT_NAME_CHANGED') {
+    payload = await checkedChatName(tx, input, payload);
     validatePayload(kind, payload);
   }
   if (input.userId) {
@@ -467,4 +477,41 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
       },
     })
   );
+}
+
+/**
+ * A chat name is unique among the students present. A chosen name also avoids the
+ * reserved names; a reset draws a new made-up name here, under the session lock.
+ */
+async function checkedChatName(
+  tx: Prisma.TransactionClient,
+  input: AppendInput,
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!input.userId || input.supersedesId) throw new Error('A chat name change needs a student');
+  const current = foldEvents(
+    (
+      await tx.participationEvent.findMany({
+        where: { courseId: input.courseId, classId: input.classId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    ).map(asEvent),
+    input
+  );
+  if (!current.attendance.some((entry) => entry.userId === input.userId)) {
+    throw new ChatNameError('That student has not joined this class');
+  }
+  const others = current.attendance
+    .filter((entry) => entry.isPresent && entry.userId !== input.userId)
+    .map((entry) => entry.anonymousName);
+  if (payload.reset === true) {
+    return { anonymousName: madeUpChatName(others), reset: true };
+  }
+  const name = String(payload.anonymousName);
+  const taken = new Set(others.map(chatNameKey));
+  if (taken.has(chatNameKey(name))) throw new ChatNameError('Someone in this class has that name');
+  if ((await reservedChatNames(tx, input.courseId)).has(chatNameKey(name))) {
+    throw new ChatNameError("Choose a name that isn't a person's name or \"Instructor\"");
+  }
+  return { anonymousName: name };
 }

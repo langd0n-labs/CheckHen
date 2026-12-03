@@ -8,6 +8,7 @@ import {
   HelpCircle,
   LayoutDashboard,
   LogOut,
+  Pencil,
   Send,
   User,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
+import { ChatNameDialog } from '@/components/ChatNameDialog';
 import jumpClasses from '@/components/ChatJump.module.css';
 import { StudentCheck } from '@/components/StudentCheck';
 import { takesACourse } from '@/lib/course-roles';
@@ -84,6 +86,10 @@ export default function HomePage() {
   } | null>(null);
   const [checkInResolved, setCheckInResolved] = useState(false);
   const [anonymousName, setAnonymousName] = useState<string | null>(null);
+  // The name the student last saw, so a reset by the instructor can be announced.
+  const anonymousNameRef = useRef<string | null>(null);
+  anonymousNameRef.current = anonymousName;
+  const [chatNameOpen, setChatNameOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [classEnded, setClassEnded] = useState(false);
@@ -157,6 +163,16 @@ export default function HomePage() {
     const response = await fetch('/api/student/get-anonymous-name');
     if (response.ok) {
       const data = await response.json();
+      const previous = anonymousNameRef.current;
+      if (previous && data.anonymousName !== previous) {
+        notifications.show({
+          color: 'yellow',
+          title: 'Your chat name changed',
+          message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
+          autoClose: 10000,
+        });
+      }
+      anonymousNameRef.current = data.anonymousName;
       setAnonymousName(data.anonymousName);
     }
   };
@@ -368,6 +384,8 @@ export default function HomePage() {
     ws.current?.on('chat-jump', jump);
     ws.current?.on('fetch-messages', () => {
       fetchAllChatMessages();
+      // A chat name change also refreshes the chat; the instructor may have reset ours.
+      if (isCheckedInRef.current) fetchAnonymousName();
     });
 
     ws.current?.on('exam-status-update', fetchExamState);
@@ -521,16 +539,34 @@ export default function HomePage() {
           <Group gap={isPhone ? 4 : 'sm'} wrap="nowrap">
             {anonymousName && (
               // The student's anonymous name never truncates; the class name does instead.
-              <Badge
-                size={isPhone ? 'md' : 'lg'}
-                variant="light"
-                color="buBlue"
-                tt="none"
-                style={{ flexShrink: 0, overflow: 'visible' }}
-                styles={{ label: { overflow: 'visible' } }}
-              >
-                {anonymousName}
-              </Badge>
+              <Tooltip label="Change your chat name">
+                <Badge
+                  component="button"
+                  type="button"
+                  onClick={() => setChatNameOpen(true)}
+                  aria-label={`Your chat name is ${anonymousName}. Change it`}
+                  size={isPhone ? 'md' : 'lg'}
+                  variant="light"
+                  color="buBlue"
+                  tt="none"
+                  rightSection={<Pencil size={12} />}
+                  style={{ flexShrink: 0, overflow: 'visible', cursor: 'pointer', minHeight: 44 }}
+                  styles={{ label: { overflow: 'visible' } }}
+                >
+                  {anonymousName}
+                </Badge>
+              </Tooltip>
+            )}
+            {anonymousName && (
+              <ChatNameDialog
+                opened={chatNameOpen}
+                currentName={anonymousName}
+                onClose={() => setChatNameOpen(false)}
+                onChanged={(name) => {
+                  anonymousNameRef.current = name;
+                  setAnonymousName(name);
+                }}
+              />
             )}
             {isPhone ? (
               <>
