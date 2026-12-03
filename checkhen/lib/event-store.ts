@@ -377,6 +377,13 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
     }
     validatePayload(kind, payload);
   }
+  if (kind === 'CHECK_IN' && input.userId && input.supersedesId) {
+    // After a rename or reset in this session, a correction (such as roll call
+    // confirming a self check-in) keeps the name the student has now, read under the
+    // lock, so it cannot restore a name a reset replaced. Only name changes rename.
+    const named = (await sessionState(tx, input)).chatNames[input.userId];
+    if (named?.changeId) payload = { ...payload, anonymousName: named.name };
+  }
   if (kind === 'CHAT_NAME_CHANGED') {
     payload = await checkedChatName(tx, input, payload);
     validatePayload(kind, payload);
@@ -473,8 +480,33 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
   );
 }
 
+async function sessionState(tx: Prisma.TransactionClient, scope: EventScope) {
+  return foldEvents(
+    (
+      await tx.participationEvent.findMany({
+        where: { courseId: scope.courseId, classId: scope.classId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    ).map(asEvent),
+    scope
+  );
+}
+
 /**
- * A chat name is unique among the students present. A chosen name also avoids the
+ * The chat names of everyone else who joined this session, present or not. A name
+ * stays held after its student leaves, so a return (or an undone checkout) never
+ * meets a classmate who took the name meanwhile.
+ */
+function namesInSession(current: ReturnType<typeof foldEvents>, userId: string): string[] {
+  const names = new Map<string, string>();
+  for (const entry of current.attendance) names.set(entry.userId, entry.anonymousName);
+  for (const [id, named] of Object.entries(current.chatNames)) names.set(id, named.name);
+  names.delete(userId);
+  return Array.from(names.values());
+}
+
+/**
+ * A chat name is unique among everyone who joined this session. A chosen name also avoids the
  * reserved names; a reset draws a new made-up name here, under the session lock.
  */
 async function checkedChatName(
@@ -483,24 +515,14 @@ async function checkedChatName(
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   if (!input.userId || input.supersedesId) throw new Error('A chat name change needs a student');
-  const current = foldEvents(
-    (
-      await tx.participationEvent.findMany({
-        where: { courseId: input.courseId, classId: input.classId },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      })
-    ).map(asEvent),
-    input
-  );
+  const current = await sessionState(tx, input);
   if (
     !current.chatNames[input.userId] &&
     !current.attendance.some((entry) => entry.userId === input.userId)
   ) {
     throw new ChatNameError('That student has not joined this class');
   }
-  const others = current.attendance
-    .filter((entry) => entry.isPresent && entry.userId !== input.userId)
-    .map((entry) => entry.anonymousName);
+  const others = namesInSession(current, input.userId);
   if (payload.reset === true) {
     return { anonymousName: madeUpChatName(others), reset: true };
   }
@@ -527,9 +549,7 @@ async function checkInName(
   current: ReturnType<typeof foldEvents>,
   payload: Record<string, unknown>
 ): Promise<string> {
-  const inUse = current.attendance
-    .filter((entry) => entry.isPresent && entry.userId !== input.userId)
-    .map((entry) => entry.anonymousName);
+  const inUse = namesInSession(current, input.userId!);
   const taken = new Set(inUse.map(chatNameKey));
   const free = (name: string | null | undefined): name is string =>
     !!name && !taken.has(chatNameKey(name));

@@ -93,6 +93,12 @@ export function participationHandler(action: string, adminOnly = false) {
       res.setHeader('Retry-After', '60');
       return res.status(429).json({ message: 'Too many requests. Wait a minute, then try again.' });
     }
+    // Instructors have no general write limit; resets have their own, checked before
+    // the session is read.
+    if (action === 'reset-chat-name' && !allowStudentWrite(user.id, action)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ message: 'Too many resets. Wait a minute, then try again.' });
+    }
     const state = await readState(prisma, scope);
     const active =
       !state.endedAt && selected.createdAt.getTime() + selected.duration * 60000 > Date.now();
@@ -376,10 +382,6 @@ export function participationHandler(action: string, adminOnly = false) {
     }
     if (action === 'set-chat-name' || action === 'reset-chat-name') {
       const targetId = action === 'set-chat-name' ? user.id : req.body?.userId;
-      if (action === 'reset-chat-name' && !allowStudentWrite(user.id, action)) {
-        res.setHeader('Retry-After', '60');
-        return res.status(429).json({ message: 'Too many resets. Wait a minute, then try again.' });
-      }
       if (
         typeof targetId !== 'string' ||
         (!state.chatNames?.[targetId] && !state.attendance.some((entry) => entry.userId === targetId))

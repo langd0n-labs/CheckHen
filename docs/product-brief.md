@@ -71,9 +71,9 @@ Exam mode does not need to allow a new Google sign-in.
   existing `anonymousNames` library generates it.
 - A student can choose their own chat name. The dialog warns that the whole
   class sees it and the instructor sees who chose it; words are not filtered. A
-  chosen name must be unique among the students present, and cannot be
-  "Instructor" or the real name or nickname of anyone on the course roster or
-  staff. It carries over to the student's later sessions in the course.
+  chosen name must be unique among everyone who joined the session, and cannot
+  be "Instructor" or the real name or nickname of anyone on the active course
+  roster, the course staff, or the deployment's instructors. It carries over to the student's later sessions in the course.
 - The instructor can reset a student's chat name to a made-up one. The reset
   ends the choice: the next session gives a new made-up name.
 - Messages show the author's current chat name, so a reset also replaces the

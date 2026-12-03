@@ -474,11 +474,14 @@ export default function AdminDashboard() {
           message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
         });
     } catch {
+      // The reset may have been saved before the connection failed: show the chat as
+      // it is now instead of guessing.
       notifications.show({
-        title: 'Error',
-        message: 'Could not reach CheckHen. The chat name was not reset.',
-        color: 'red',
+        title: 'Reset not confirmed',
+        message: 'Could not confirm the reset. Check the name in the chat.',
+        color: 'yellow',
       });
+      fetchAllChatMessages();
     } finally {
       setResettingNames((ids) => ids.filter((id) => id !== userId));
     }

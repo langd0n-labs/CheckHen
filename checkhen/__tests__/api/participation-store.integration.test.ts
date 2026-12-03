@@ -1550,6 +1550,43 @@ integration('route → store → attendance fold', () => {
       expect(await rollCall()).toBe('Drawn Name');
     });
 
+    it('never lets a roll-call confirmation that read the old name undo a reset', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Rude Name' }))._getStatusCode()).toBe(200);
+      expect((await request(sendChat, { message: 'Hi' }))._getStatusCode()).toBe(200);
+      const original = (await readEvents(prisma, scope)).find((e) => e.kind === 'CHECK_IN')!;
+      as(user, true);
+      const made = (await request(resetChatName, { userId: user.id }))._getJSONData().anonymousName;
+      // Roll call read 'Rude Name' before the reset took the lock.
+      await appendEvent(prisma, {
+        ...scope, actorId: user.id, userId: user.id, kind: 'CHECK_IN',
+        payload: { anonymousName: 'Rude Name', rollCall: true }, supersedesId: original.id,
+      });
+      const state = await readState(prisma, scope);
+      expect(state.attendance[0].anonymousName).toBe(made);
+      expect(state.messages.map((m) => m.anonymousName)).toEqual([made]);
+    });
+
+    it('holds a name for a student who left, so a classmate cannot take it', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(200);
+      await invoke(checkOut, '172.16.77.20');
+      const classmate = await newStudent();
+      as(classmate);
+      await invoke(checkIn, '172.16.77.21');
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(409);
+    });
+
+    it('does not reserve the names of inactive roster entries', async () => {
+      const former = await newStudent({ name: 'Former Student' });
+      await prisma.rosterEntry.update({
+        where: { courseId_userId: { courseId: scope.courseId, userId: former.id } },
+        data: { active: false },
+      });
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Former Student' }))._getStatusCode()).toBe(200);
+    });
+
     it('reports the latest change so the page can tell a reset from a rename', async () => {
       await invoke(checkIn, '172.16.77.20');
       const read = async () => {

@@ -86,9 +86,10 @@ export default function HomePage() {
   } | null>(null);
   const [checkInResolved, setCheckInResolved] = useState(false);
   const [anonymousName, setAnonymousName] = useState<string | null>(null);
-  // The latest name change this page has seen, so each reset by the instructor is
-  // announced once and the student's own renames never are.
-  const seenNameChangeRef = useRef<string | null>(null);
+  // Name reads can overlap (socket, poll, after a save). Only the newest request's
+  // answer is applied, and each reset by the instructor is announced once.
+  const nameRequestRef = useRef({ sent: 0, applied: 0 });
+  const announcedResetsRef = useRef(new Set<string>());
   const [chatNameOpen, setChatNameOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -160,23 +161,24 @@ export default function HomePage() {
 
   // Fetch anonymous name
   const fetchAnonymousName = async () => {
+    const request = ++nameRequestRef.current.sent;
     const response = await fetch('/api/student/get-anonymous-name');
-    if (response.ok) {
-      const data = await response.json();
-      const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
-      if (change && change.id !== seenNameChangeRef.current) {
-        seenNameChangeRef.current = change.id;
-        if (change.reset) {
-          notifications.show({
-            color: 'yellow',
-            title: 'Your chat name changed',
-            message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
-            autoClose: 10000,
-          });
-        }
-      }
-      setAnonymousName(data.anonymousName);
+    if (!response.ok) return;
+    const data = await response.json();
+    // A slower, older read must not replace a newer one.
+    if (request < nameRequestRef.current.applied) return;
+    nameRequestRef.current.applied = request;
+    const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
+    if (change?.reset && !announcedResetsRef.current.has(change.id)) {
+      announcedResetsRef.current.add(change.id);
+      notifications.show({
+        color: 'yellow',
+        title: 'Your chat name changed',
+        message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
+        autoClose: 10000,
+      });
     }
+    setAnonymousName(data.anonymousName);
   };
 
   // Fetches the current hand raise status for the user
@@ -309,7 +311,8 @@ export default function HomePage() {
           const date = d.classId ? new Date() : null; // class name comes from startup
           setCurrentClassName(d.className ?? '');
           setAnonymousName(d.anonymousName);
-          seenNameChangeRef.current = d.nameChangeId ?? null;
+          // A reset from before this page loaded is not news.
+          if (d.nameChangeId) announcedResetsRef.current.add(d.nameChangeId);
           setHandRaised(d.handRaised);
           setMessages(d.messages);
           prevClassNameRef.current = d.className ?? '';
@@ -507,6 +510,29 @@ export default function HomePage() {
     );
   }
 
+  // The student's chat name, which opens the dialog to change it. Phones show it above
+  // the chat, where it has the full width; the header has no room left there.
+  const nameBadge = (
+    <Tooltip label="Change your chat name">
+      <Badge
+        component="button"
+        type="button"
+        onClick={() => setChatNameOpen(true)}
+        aria-label={`Your chat name is ${anonymousName}. Change it`}
+        title={anonymousName ?? undefined}
+        size={isPhone ? 'md' : 'lg'}
+        variant="light"
+        color="buBlue"
+        tt="none"
+        rightSection={<Pencil size={12} />}
+        maw={isPhone ? '100%' : '16rem'}
+        style={{ flexShrink: isPhone ? 1 : 0, minWidth: 0, cursor: 'pointer', minHeight: 44 }}
+      >
+        {anonymousName}
+      </Badge>
+    </Tooltip>
+  );
+
   // Main checked-in view - Split screen layout
   return (
     <Box style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -541,28 +567,7 @@ export default function HomePage() {
             </div>
           </Group>
           <Group gap={isPhone ? 4 : 'sm'} wrap="nowrap">
-            {anonymousName && (
-              <Tooltip label="Change your chat name">
-                <Badge
-                  component="button"
-                  type="button"
-                  onClick={() => setChatNameOpen(true)}
-                  aria-label={`Your chat name is ${anonymousName}. Change it`}
-                  size={isPhone ? 'md' : 'lg'}
-                  variant="light"
-                  color="buBlue"
-                  tt="none"
-                  rightSection={<Pencil size={12} />}
-                  title={anonymousName}
-                  // Made-up names fit whole; a long chosen name is cut short here and
-                  // shown in full in the dialog and the label.
-                  maw={isPhone ? '11rem' : '16rem'}
-                  style={{ flexShrink: 0, cursor: 'pointer', minHeight: 44 }}
-                >
-                  {anonymousName}
-                </Badge>
-              </Tooltip>
-            )}
+            {anonymousName && !isPhone && nameBadge}
             {anonymousName && (
               <ChatNameDialog
                 opened={chatNameOpen}
@@ -773,6 +778,14 @@ export default function HomePage() {
             <Text size="sm" c="dimmed">
               Messages are shown with anonymous names
             </Text>
+            {isPhone && anonymousName && (
+              <Group gap="xs" wrap="nowrap" mt={4} style={{ minWidth: 0 }}>
+                <Text size="sm" style={{ flexShrink: 0 }}>
+                  You appear as
+                </Text>
+                {nameBadge}
+              </Group>
+            )}
           </Paper>
 
           {/* Messages */}

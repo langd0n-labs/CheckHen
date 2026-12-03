@@ -7,6 +7,8 @@ it('trims and collapses spaces in a chosen name', () => {
 it('allows emoji, including joined emoji sequences', () => {
   expect(normalizeChatName('Owl 🦉')).toBe('Owl 🦉');
   expect(normalizeChatName('Fam 👨‍👩‍👧')).toBe('Fam 👨‍👩‍👧');
+  expect(normalizeChatName('❤️ Owl')).toBe('❤️ Owl');
+  expect(normalizeChatName('👍🏽 Owl')).toBe('👍🏽 Owl');
 });
 
 it.each([
@@ -16,6 +18,9 @@ it.each([
   ['a control character', 'Owl\u0007'],
   ['a name over 32 characters', 'x'.repeat(33)],
   ['only a zero-width joiner', '\u200D'],
+  ['a joiner between letters', 'Ni\u200Dght'],
+  ['a Hangul filler', 'Owl\u3164'],
+  ['only a blank braille pattern', '\u2800\u2800'],
 ])('refuses %s', (_label, raw) => {
   expect(() => normalizeChatName(raw)).toThrow(ChatNameError);
 });
@@ -24,8 +29,9 @@ it('counts characters, not UTF-16 units, toward the limit', () => {
   expect(normalizeChatName('🦉'.repeat(32))).toBe('🦉'.repeat(32));
 });
 
-it('compares names without case or spacing differences', () => {
+it('compares names without case, spacing, or invisible differences', () => {
   expect(chatNameKey(' Swift  PANDA ')).toBe(chatNameKey('swift panda'));
+  expect(chatNameKey('Swi\u200Bft Pan\u00ADda')).toBe(chatNameKey('Swift Panda'));
 });
 
 it('makes up a name that no name in use matches, ignoring case', () => {
