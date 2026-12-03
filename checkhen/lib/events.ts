@@ -404,6 +404,8 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
     messages: Array.from(messages.values()),
     instructorMessages,
     chatNames: namesByUser,
+    // The session's event count: it only grows, so a client can order two reads.
+    revision: byId.size,
     mutedUsers: Array.from(mutedUsers),
     exam,
     examFails: Array.from(examFails.values()).sort(

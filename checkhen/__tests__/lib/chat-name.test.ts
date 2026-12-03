@@ -21,6 +21,7 @@ it.each([
   ['a joiner between letters', 'Ni\u200Dght'],
   ['a Hangul filler', 'Owl\u3164'],
   ['only a blank braille pattern', '\u2800\u2800'],
+  ['a lone surrogate', 'Owl\uD83E'],
 ])('refuses %s', (_label, raw) => {
   expect(() => normalizeChatName(raw)).toThrow(ChatNameError);
 });
@@ -32,6 +33,8 @@ it('counts characters, not UTF-16 units, toward the limit', () => {
 it('compares names without case, spacing, or invisible differences', () => {
   expect(chatNameKey(' Swift  PANDA ')).toBe(chatNameKey('swift panda'));
   expect(chatNameKey('Swi\u200Bft Pan\u00ADda')).toBe(chatNameKey('Swift Panda'));
+  // An invisible character between a letter and its accent.
+  expect(chatNameKey('Jose\u200B\u0301')).toBe(chatNameKey('Jos\u00E9'));
 });
 
 it('makes up a name that no name in use matches, ignoring case', () => {

@@ -60,7 +60,8 @@ export default function StudentHelp() {
                 such as Swift Panda. Your instructor sees your real name.
               </Text>
               <Text>
-                To choose your own chat name, select your name at the top of the class page.
+                To choose your own chat name, select your name at the top of the class page, or
+                above Class Discussion on a phone.
                 Everyone in the class sees it, and your instructor sees who chose it. It stays
                 for the rest of the course, unless someone else in a later class already has
                 it. Your instructor can reset it to a made-up name.

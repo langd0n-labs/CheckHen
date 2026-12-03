@@ -462,17 +462,21 @@ export default function AdminDashboard() {
         body: JSON.stringify({ userId }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok)
+      // A 4xx is a refusal; anything else may follow a saved reset, so it is unconfirmed.
+      if (response.ok && typeof data.anonymousName === 'string') {
+        notifications.show({
+          title: 'Chat name reset',
+          message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
+        });
+      } else if (response.status >= 400 && response.status < 500) {
         notifications.show({
           title: 'Error',
           message: data.message || 'Could not reset the chat name',
           color: 'red',
         });
-      else
-        notifications.show({
-          title: 'Chat name reset',
-          message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
-        });
+      } else {
+        throw new Error('Unconfirmed reset');
+      }
     } catch {
       // The reset may have been saved before the connection failed: show the chat as
       // it is now instead of guessing.

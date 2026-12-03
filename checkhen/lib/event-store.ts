@@ -405,6 +405,11 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
       where: { id: input.supersedesId, courseId: input.courseId, classId: input.classId },
     });
     if (!previous) throw new Error('Unknown superseded event');
+    // A name change stands: undoing a reset would bring back the name it removed, and
+    // undoing a rename could restore a name someone else now has. Rename or reset again.
+    if (previous.kind === 'CHAT_NAME_CHANGED') {
+      throw new Error('A chat name change cannot be undone or corrected');
+    }
     const hidesMessage =
       kind === 'CHAT_HIDDEN' &&
       previous.kind === 'CHAT_MESSAGE' &&
@@ -524,7 +529,9 @@ async function checkedChatName(
   }
   const others = namesInSession(current, input.userId);
   if (payload.reset === true) {
-    return { anonymousName: madeUpChatName(others), reset: true };
+    // The student's own current name is excluded too, so a reset always changes it.
+    const own = current.chatNames[input.userId]?.name;
+    return { anonymousName: madeUpChatName(own ? [...others, own] : others), reset: true };
   }
   const name = String(payload.anonymousName);
   const taken = new Set(others.map(chatNameKey));

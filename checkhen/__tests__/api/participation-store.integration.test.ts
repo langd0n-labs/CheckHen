@@ -1594,13 +1594,39 @@ integration('route → store → attendance fold', () => {
         await getAnonymousName(req as any, res as any);
         return res._getJSONData();
       };
-      expect((await read()).nameChange).toBeNull();
+      const first = await read();
+      expect(first.nameChange).toBeNull();
       await request(setChatName, { name: 'Night Owl' });
-      expect((await read()).nameChange).toMatchObject({ reset: false });
+      const renamed = await read();
+      expect(renamed.nameChange).toMatchObject({ reset: false });
       as(user, true);
       await request(resetChatName, { userId: user.id });
       as(user);
-      expect((await read()).nameChange).toMatchObject({ reset: true });
+      const reset = await read();
+      expect(reset.nameChange).toMatchObject({ reset: true });
+      expect(first.revision).toBeLessThan(renamed.revision);
+      expect(renamed.revision).toBeLessThan(reset.revision);
+    });
+
+    it('refuses to undo or correct a name change', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      await request(setChatName, { name: 'Night Owl' });
+      const change = (await readEvents(prisma, scope)).at(-1)!;
+      await expect(
+        appendEvent(prisma, { ...scope, actorId: user.id, userId: user.id, kind: 'UNDO', supersedesId: change.id })
+      ).rejects.toThrow('cannot be undone');
+      expect(await nameOf(user.id)).toBe('Night Owl');
+    });
+
+    it('always changes the name on a reset', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      // Every draw gives Admiring Panda, the name the student already has.
+      expect((await request(setChatName, { name: 'Admiring Panda' }))._getStatusCode()).toBe(200);
+      const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+      as(user, true);
+      const res = await request(resetChatName, { userId: user.id });
+      random.mockRestore();
+      expect(res._getJSONData().anonymousName).toMatch(/^Admiring Panda \d+$/);
     });
   });
 

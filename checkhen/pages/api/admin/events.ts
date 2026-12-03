@@ -24,15 +24,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   ) {
     return res.status(400).json({ message: 'Invalid event' });
   }
-  // Exam and cold-call events change only through their own controls, which
-  // validate state (the exam network, the drawn student) that this endpoint cannot.
-  // That includes the check-out an Absent call writes, which carries its call's ID.
+  // Exam, cold-call, and chat name events change only through their own controls,
+  // which validate state (the exam network, the drawn student, the names in use) that
+  // this endpoint cannot. That includes the check-out an Absent call writes, which
+  // carries its call's ID.
   const guarded = (value: string, data: unknown) =>
     value.startsWith('COLD_CALL') ||
     value.startsWith('EXAM_') ||
+    value === 'CHAT_NAME_CHANGED' ||
     (value === 'CHECK_OUT' && !!data && typeof data === 'object' && 'coldCallId' in data);
   if (guarded(kind, payload)) {
-    return res.status(400).json({ message: 'Use the exam or cold-call controls' });
+    return res.status(400).json({ message: 'Use the exam, cold-call, or chat name controls' });
   }
   // Follow the whole chain, so an undo of an undo cannot reinstate a guarded event.
   let targetId = supersedesId === undefined || supersedesId === null ? null : String(supersedesId);
@@ -42,7 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       select: { kind: true, payload: true, supersedesId: true },
     });
     if (target && guarded(target.kind, target.payload)) {
-      return res.status(400).json({ message: 'Use the exam or cold-call controls' });
+      return res.status(400).json({ message: 'Use the exam, cold-call, or chat name controls' });
     }
     targetId = target?.supersedesId ?? null;
   }

@@ -12,10 +12,10 @@ const EMOJI_PARTS = new RegExp(
   '(?<=\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*)\\u200D(?=\\p{Extended_Pictographic})|(?<=\\S)[\\uFE0E\\uFE0F]',
   'gu'
 );
-// Control, format, private-use, unassigned, and default-ignorable characters, such as
-// a right-to-left override, a lone joiner, or a Hangul filler.
+// Control, format, private-use, unassigned, lone-surrogate, and default-ignorable
+// characters, such as a right-to-left override, a lone joiner, or a Hangul filler.
 const INVISIBLE = new RegExp(
-  '[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}\\p{Default_Ignorable_Code_Point}]',
+  '[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}\\p{Cs}\\p{Default_Ignorable_Code_Point}]',
   'u'
 );
 // A name needs a letter, number, symbol, or punctuation mark that draws something.
@@ -57,9 +57,12 @@ export function normalizeChatName(raw: unknown): string {
  * are the same name.
  */
 export function chatNameKey(name: string): string {
+  // Normalized again after stripping: an ignorable between a letter and its accent
+  // would otherwise leave them uncombined.
   return name
     .normalize('NFC')
     .replace(IGNORABLE, '')
+    .normalize('NFC')
     .replace(/\s+/g, ' ')
     .trim()
     .toLocaleLowerCase();

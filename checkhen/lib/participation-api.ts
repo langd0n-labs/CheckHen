@@ -472,6 +472,7 @@ export function participationHandler(action: string, adminOnly = false) {
         ? res.json({
             anonymousName: checkIn.anonymousName,
             nameChange: named?.changeId ? { id: named.changeId, reset: named.reset } : null,
+            revision: state.revision,
           })
         : res.status(404).json({ message: 'Not checked in' });
     }
@@ -488,6 +489,7 @@ export function participationHandler(action: string, adminOnly = false) {
         classColor: selected.color,
         anonymousName: checkIn?.anonymousName ?? null,
         nameChangeId: state.chatNames?.[user.id]?.changeId ?? null,
+        revision: state.revision,
         handRaised: !!ownHand,
         messages: checkIn ? studentChat(state.messages.slice(-100), user.id) : [],
       });

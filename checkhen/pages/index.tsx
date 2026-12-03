@@ -86,9 +86,10 @@ export default function HomePage() {
   } | null>(null);
   const [checkInResolved, setCheckInResolved] = useState(false);
   const [anonymousName, setAnonymousName] = useState<string | null>(null);
-  // Name reads can overlap (socket, poll, after a save). Only the newest request's
-  // answer is applied, and each reset by the instructor is announced once.
-  const nameRequestRef = useRef({ sent: 0, applied: 0 });
+  // Name reads can overlap (socket, poll, after a save) and return out of order. Each
+  // carries the session's revision; an older one is ignored. Each reset by the
+  // instructor is announced once.
+  const nameRevisionRef = useRef(-1);
   const announcedResetsRef = useRef(new Set<string>());
   const [chatNameOpen, setChatNameOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -161,13 +162,12 @@ export default function HomePage() {
 
   // Fetch anonymous name
   const fetchAnonymousName = async () => {
-    const request = ++nameRequestRef.current.sent;
     const response = await fetch('/api/student/get-anonymous-name');
     if (!response.ok) return;
     const data = await response.json();
-    // A slower, older read must not replace a newer one.
-    if (request < nameRequestRef.current.applied) return;
-    nameRequestRef.current.applied = request;
+    // A read of an older session state must not replace a newer one.
+    if (typeof data.revision !== 'number' || data.revision < nameRevisionRef.current) return;
+    nameRevisionRef.current = data.revision;
     const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
     if (change?.reset && !announcedResetsRef.current.has(change.id)) {
       announcedResetsRef.current.add(change.id);
@@ -313,6 +313,7 @@ export default function HomePage() {
           setAnonymousName(d.anonymousName);
           // A reset from before this page loaded is not news.
           if (d.nameChangeId) announcedResetsRef.current.add(d.nameChangeId);
+          if (typeof d.revision === 'number') nameRevisionRef.current = d.revision;
           setHandRaised(d.handRaised);
           setMessages(d.messages);
           prevClassNameRef.current = d.className ?? '';
