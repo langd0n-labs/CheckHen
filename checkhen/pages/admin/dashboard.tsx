@@ -463,7 +463,7 @@ export default function AdminDashboard() {
       });
       const data = await response.json().catch(() => ({}));
       // A 4xx is a refusal; anything else may follow a saved reset, so it is unconfirmed.
-      if (response.ok && typeof data.anonymousName === 'string') {
+      if (response.ok && typeof data.anonymousName === 'string' && data.anonymousName.trim()) {
         notifications.show({
           title: 'Chat name reset',
           message: `The student is now ${data.anonymousName}, on their earlier messages too.`,

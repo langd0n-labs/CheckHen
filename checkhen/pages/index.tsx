@@ -166,7 +166,7 @@ export default function HomePage() {
     if (!response.ok) return;
     const data = await response.json();
     // A read of an older session state must not replace a newer one.
-    if (typeof data.revision !== 'number' || data.revision < nameRevisionRef.current) return;
+    if (!Number.isSafeInteger(data.revision) || data.revision < nameRevisionRef.current) return;
     nameRevisionRef.current = data.revision;
     const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
     if (change?.reset && !announcedResetsRef.current.has(change.id)) {
@@ -313,7 +313,7 @@ export default function HomePage() {
           setAnonymousName(d.anonymousName);
           // A reset from before this page loaded is not news.
           if (d.nameChangeId) announcedResetsRef.current.add(d.nameChangeId);
-          if (typeof d.revision === 'number') nameRevisionRef.current = d.revision;
+          if (Number.isSafeInteger(d.revision) && d.revision >= 0) nameRevisionRef.current = d.revision;
           setHandRaised(d.handRaised);
           setMessages(d.messages);
           prevClassNameRef.current = d.className ?? '';
