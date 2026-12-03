@@ -10,6 +10,8 @@ import { isDemo } from './demo';
 const PER_MINUTE: Record<string, number> = {
   'send-chat': 20,
   'set-chat-name': 10,
+  // An instructor's resets: the only instructor write with a per-person limit.
+  'reset-chat-name': 30,
   'answer-check': 30,
   'toggle-vhr': 30,
   'send-pace-signal': 30,

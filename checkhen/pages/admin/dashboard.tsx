@@ -450,24 +450,38 @@ export default function AdminDashboard() {
       });
   };
 
+  // Students whose reset is in flight, so a second click sends nothing.
+  const [resettingNames, setResettingNames] = useState<string[]>([]);
   const resetChatName = async (userId: string) => {
-    const response = await fetch('/api/admin/reset-chat-name', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId }),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok)
+    if (resettingNames.includes(userId)) return;
+    setResettingNames((ids) => [...ids, userId]);
+    try {
+      const response = await fetch('/api/admin/reset-chat-name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok)
+        notifications.show({
+          title: 'Error',
+          message: data.message || 'Could not reset the chat name',
+          color: 'red',
+        });
+      else
+        notifications.show({
+          title: 'Chat name reset',
+          message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
+        });
+    } catch {
       notifications.show({
         title: 'Error',
-        message: data.message || 'Could not reset the chat name',
+        message: 'Could not reach CheckHen. The chat name was not reset.',
         color: 'red',
       });
-    else
-      notifications.show({
-        title: 'Chat name reset',
-        message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
-      });
+    } finally {
+      setResettingNames((ids) => ids.filter((id) => id !== userId));
+    }
   };
 
   const projectionTicket = async (): Promise<string | null> => {
@@ -1237,6 +1251,7 @@ export default function AdminDashboard() {
                           variant="subtle"
                           color="grape"
                           aria-label={`Reset the chat name ${msg.anonymousName || ''} to a made-up name`}
+                          loading={resettingNames.includes(msg.userId)}
                           onClick={() => msg.userId && resetChatName(msg.userId)}
                         >
                           Reset name

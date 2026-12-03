@@ -8,6 +8,8 @@ export const MAX_CHAT_NAME = 32;
 // Control, format, private-use, and unassigned characters. A zero-width joiner is
 // allowed: emoji sequences use it. (RegExp, not a literal: the compile target predates /u.)
 const INVISIBLE = new RegExp('(?!\\u200D)[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}]', 'u');
+// A name needs at least one letter, number, symbol, or punctuation mark to be seen.
+const VISIBLE = new RegExp('[\\p{L}\\p{N}\\p{S}\\p{P}]', 'u');
 
 /** A chosen chat name was refused. The message is safe to show the student. */
 export class ChatNameError extends Error {}
@@ -24,9 +26,10 @@ export function normalizeChatName(raw: unknown): string {
   if (!name) {
     throw new ChatNameError('Enter a chat name');
   }
-  if (INVISIBLE.test(name)) {
+  if (INVISIBLE.test(name) || !VISIBLE.test(name)) {
     throw new ChatNameError('Use letters, numbers, spaces, and punctuation only');
   }
+  // Counted in code points: a joined emoji such as a family uses several.
   if (Array.from(name).length > MAX_CHAT_NAME) {
     throw new ChatNameError(`Use ${MAX_CHAT_NAME} characters or fewer`);
   }
@@ -45,6 +48,11 @@ export function madeUpChatName(inUse: string[]): string {
   // A chosen name may match a made-up one in another case, such as "swift panda".
   for (let attempt = 0; attempt < 100 && keys.has(chatNameKey(name)); attempt++) {
     name = generateUniqueAnonymousName(inUse);
+  }
+  // Still taken after every attempt: number it until it is free.
+  const base = name;
+  for (let counter = 2; keys.has(chatNameKey(name)); counter++) {
+    name = `${base} ${counter}`;
   }
   return name;
 }
@@ -97,3 +105,6 @@ export async function chosenChatName(
     ? payload.anonymousName
     : null;
 }
+
+/** The one refusal for a name in use or reserved, so it reveals no roster names. */
+export const NAME_UNAVAILABLE = 'That name is not available. Choose another.';

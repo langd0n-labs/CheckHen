@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { ChatNameError, chatNameKey, madeUpChatName, reservedChatNames } from './chat-name';
+import {
+  ChatNameError,
+  chatNameKey,
+  chosenChatName,
+  madeUpChatName,
+  NAME_UNAVAILABLE,
+  reservedChatNames,
+} from './chat-name';
 import { EventBudgetError, sessionEventBudget } from './event-budget';
 import { effectiveEvents, EventKind, EventScope, foldEvents, ParticipationEvent } from './events';
 
@@ -365,21 +372,8 @@ async function writeEvent(tx: Prisma.TransactionClient, input: AppendInput) {
         });
         if (existing) return asEvent(existing);
       }
-    } else if (
-      current.attendance.some(
-        (entry) =>
-          entry.isPresent &&
-          entry.userId !== input.userId &&
-          chatNameKey(entry.anonymousName) === chatNameKey(String(payload.anonymousName))
-      )
-    ) {
-      // A name carried over from an earlier session may now belong to someone present.
-      payload = {
-        ...payload,
-        anonymousName: madeUpChatName(
-          current.attendance.filter((entry) => entry.isPresent).map((entry) => entry.anonymousName)
-        ),
-      };
+    } else {
+      payload = { ...payload, anonymousName: await checkInName(tx, input, current, payload) };
     }
     validatePayload(kind, payload);
   }
@@ -498,7 +492,10 @@ async function checkedChatName(
     ).map(asEvent),
     input
   );
-  if (!current.attendance.some((entry) => entry.userId === input.userId)) {
+  if (
+    !current.chatNames[input.userId] &&
+    !current.attendance.some((entry) => entry.userId === input.userId)
+  ) {
     throw new ChatNameError('That student has not joined this class');
   }
   const others = current.attendance
@@ -509,9 +506,39 @@ async function checkedChatName(
   }
   const name = String(payload.anonymousName);
   const taken = new Set(others.map(chatNameKey));
-  if (taken.has(chatNameKey(name))) throw new ChatNameError('Someone in this class has that name');
-  if ((await reservedChatNames(tx, input.courseId)).has(chatNameKey(name))) {
-    throw new ChatNameError("Choose a name that isn't a person's name or \"Instructor\"");
+  if (
+    taken.has(chatNameKey(name)) ||
+    (await reservedChatNames(tx, input.courseId)).has(chatNameKey(name))
+  ) {
+    throw new ChatNameError(NAME_UNAVAILABLE);
   }
   return { anonymousName: name };
+}
+
+/**
+ * The name a check-in gets, chosen under the session lock so a concurrent reset is
+ * never undone: the student's name earlier in this session, else the name they chose
+ * in this course if it is still free and not reserved, else the name the caller drew,
+ * else a new made-up one. Every way of joining, roll call included, comes here.
+ */
+async function checkInName(
+  tx: Prisma.TransactionClient,
+  input: AppendInput,
+  current: ReturnType<typeof foldEvents>,
+  payload: Record<string, unknown>
+): Promise<string> {
+  const inUse = current.attendance
+    .filter((entry) => entry.isPresent && entry.userId !== input.userId)
+    .map((entry) => entry.anonymousName);
+  const taken = new Set(inUse.map(chatNameKey));
+  const free = (name: string | null | undefined): name is string =>
+    !!name && !taken.has(chatNameKey(name));
+  const session = current.chatNames[input.userId!]?.name;
+  if (session) return free(session) ? session : madeUpChatName(inUse);
+  const chosen = await chosenChatName(tx, input.courseId, input.userId!);
+  if (free(chosen) && !(await reservedChatNames(tx, input.courseId)).has(chatNameKey(chosen))) {
+    return chosen;
+  }
+  const drawn = typeof payload.anonymousName === 'string' ? payload.anonymousName : null;
+  return free(drawn) ? drawn : madeUpChatName(inUse);
 }

@@ -23,3 +23,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- A student's latest chosen chat name in a course, read at each check-in.
+CREATE INDEX "ParticipationEvent_courseId_userId_kind_createdAt_idx"
+  ON "ParticipationEvent"("courseId", "userId", "kind", "createdAt");

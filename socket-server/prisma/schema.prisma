@@ -176,4 +176,6 @@ model ParticipationEvent {
   supersededBy ParticipationEvent[] @relation("Supersession")
   @@unique([id, courseId, classId])
   @@index([courseId, classId, createdAt, id])
+  // A student's latest chosen chat name in a course, read at each check-in.
+  @@index([courseId, userId, kind, createdAt])
 }

@@ -36,6 +36,7 @@ import fetchStudentCheck from '@/pages/api/student/fetch-check';
 import reBind from '@/pages/api/student/re-bind';
 import sendChat from '@/pages/api/student/send-chat';
 import setChatName from '@/pages/api/student/set-chat-name';
+import getAnonymousName from '@/pages/api/student/get-anonymous-name';
 import sendInstructorChat from '@/pages/api/admin/send-chat';
 import { studentChat, projectionChat } from '@/lib/chat-view';
 
@@ -1511,6 +1512,59 @@ integration('route → store → attendance fold', () => {
       expect(chatNameKeyOf(await nameOf(user.id))).not.toBe('night owl');
     });
     const chatNameKeyOf = (name: string) => name.toLowerCase();
+
+    it('refuses a taken and a reserved name with the same message', async () => {
+      const classmate = await newStudent({ name: 'Alisha Moreno' });
+      await invoke(checkIn, '172.16.77.20');
+      as(classmate);
+      await invoke(checkIn, '172.16.77.21');
+      const taken = await nameOf(classmate.id);
+      as(user);
+      const messages = [];
+      for (const name of [taken, 'Alisha Moreno']) messages.push((await request(setChatName, { name }))._getJSONData().message);
+      expect(new Set(messages).size).toBe(1);
+    });
+
+    it('never lets a check-in with a stale name undo a reset', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Rude Name' }))._getStatusCode()).toBe(200);
+      await invoke(checkOut, '172.16.77.20');
+      as(user, true);
+      const made = (await request(resetChatName, { userId: user.id }))._getJSONData().anonymousName;
+      // The route read the old name before the reset took the lock.
+      await appendEvent(prisma, { ...scope, actorId: user.id, userId: user.id, kind: 'CHECK_IN', payload: { anonymousName: 'Rude Name' } });
+      expect(await nameOf(user.id)).toBe(made);
+    });
+
+    it('gives a roll-call check-in the chosen name, unless it is now reserved', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      expect((await request(setChatName, { name: 'Night Owl' }))._getStatusCode()).toBe(200);
+      const rollCall = async () => {
+        selected = await prisma.class.create({ data: { courseId: scope.courseId, name: 'Next', duration: 60 } });
+        scope = { courseId: scope.courseId, classId: selected.id };
+        await appendEvent(prisma, { ...scope, actorId: user.id, userId: user.id, kind: 'CHECK_IN', payload: { anonymousName: 'Drawn Name', rollCall: true } });
+        return nameOf(user.id);
+      };
+      expect(await rollCall()).toBe('Night Owl');
+      await newStudent({ name: 'Night Owl' });
+      expect(await rollCall()).toBe('Drawn Name');
+    });
+
+    it('reports the latest change so the page can tell a reset from a rename', async () => {
+      await invoke(checkIn, '172.16.77.20');
+      const read = async () => {
+        const { req, res } = createMocks({ method: 'GET', query: scope });
+        await getAnonymousName(req as any, res as any);
+        return res._getJSONData();
+      };
+      expect((await read()).nameChange).toBeNull();
+      await request(setChatName, { name: 'Night Owl' });
+      expect((await read()).nameChange).toMatchObject({ reset: false });
+      as(user, true);
+      await request(resetChatName, { userId: user.id });
+      as(user);
+      expect((await read()).nameChange).toMatchObject({ reset: true });
+    });
   });
 
   it('continues past a failed expiry, skips legacy and empty classes, and stamps the lapse', async () => {

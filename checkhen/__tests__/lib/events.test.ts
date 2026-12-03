@@ -266,3 +266,19 @@ it('keeps a chosen chat name when the student checks out and back in', () => {
   );
   expect(state.attendance[0]).toMatchObject({ anonymousName: 'Night Owl', isPresent: true });
 });
+
+it('keeps a reset name on messages after the check-in is undone', () => {
+  const at = (ms: number, e: ParticipationEvent): ParticipationEvent => ({ ...e, createdAt: new Date(ms) });
+  const state = foldEvents(
+    [
+      at(1, event('01', 'CHECK_IN', { anonymousName: 'Rude Name', rollCall: true })),
+      at(2, event('02', 'CHAT_MESSAGE', { message: 'Hi', anonymousName: 'Rude Name' })),
+      at(3, event('03', 'CHAT_NAME_CHANGED', { anonymousName: 'Calm Otter', reset: true })),
+      at(4, event('04', 'UNDO', {}, '01')),
+    ],
+    scope
+  );
+  expect(state.attendance).toEqual([]);
+  expect(state.messages.map((m) => m.anonymousName)).toEqual(['Calm Otter']);
+  expect(state.chatNames.student).toEqual({ name: 'Calm Otter', changeId: '03', reset: true });
+});

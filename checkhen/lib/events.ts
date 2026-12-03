@@ -157,6 +157,10 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
       hideEventId: string;
     }
   >();
+  // Each student's chat name in this session, kept apart from attendance so an undone
+  // check-in never brings back a name that a change replaced. changeId names the
+  // latest CHAT_NAME_CHANGED, so a client can tell a new reset from one it has seen.
+  const chatNames = new Map<string, { name: string; changeId: string | null; reset: boolean }>();
   const mutedUsers = new Set<string>();
   // Keyed by fail event: every drop stays listed, across exams and after an exam ends.
   const examFails = new Map<
@@ -212,6 +216,12 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
         createdAt: previous?.createdAt ?? createdAt,
         checkOutTime: null,
         isPresent: true,
+      });
+      const named = chatNames.get(userId);
+      chatNames.set(userId, {
+        name: attendance.get(userId)!.anonymousName,
+        changeId: named?.changeId ?? null,
+        reset: named?.reset ?? false,
       });
     } else if (event.kind === 'DEVICE_BOUND' && userId) {
       const entry = attendance.get(userId);
@@ -289,8 +299,10 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
       });
       messages.delete(id);
     } else if (event.kind === 'CHAT_NAME_CHANGED' && userId) {
+      const name = String(payload.anonymousName);
+      chatNames.set(userId, { name, changeId: event.id, reset: payload.reset === true });
       const entry = attendance.get(userId);
-      if (entry) attendance.set(userId, { ...entry, anonymousName: String(payload.anonymousName) });
+      if (entry) attendance.set(userId, { ...entry, anonymousName: name });
     } else if (event.kind === 'STUDENT_MUTED' && userId) {
       mutedUsers.add(userId);
     } else if (event.kind === 'EXAM_STARTED') {
@@ -369,12 +381,14 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
   // A student's messages show the student's current chat name, so a reset also removes
   // an earlier name from the messages posted under it.
   const currentName = (message: { userId: string | null; anonymousName: string; fromInstructor?: true }) =>
-    (!message.fromInstructor && message.userId && attendance.get(message.userId)?.anonymousName) ||
+    (!message.fromInstructor && message.userId && chatNames.get(message.userId)?.name) ||
     message.anonymousName;
   for (const [id, message] of Array.from(messages.entries()))
     messages.set(id, { ...message, anonymousName: currentName(message) });
   for (const [id, message] of Array.from(hiddenMessages.entries()))
     hiddenMessages.set(id, { ...message, anonymousName: currentName(message) });
+  const namesByUser: Record<string, { name: string; changeId: string | null; reset: boolean }> = {};
+  for (const [id, name] of Array.from(chatNames.entries())) namesByUser[id] = name;
   const instructorMessages = [
     ...Array.from(messages.values(), (message) => ({
       ...message,
@@ -389,6 +403,7 @@ export function foldEvents(events: ParticipationEvent[], scope: EventScope) {
     pace: Array.from(pace.values()),
     messages: Array.from(messages.values()),
     instructorMessages,
+    chatNames: namesByUser,
     mutedUsers: Array.from(mutedUsers),
     exam,
     examFails: Array.from(examFails.values()).sort(

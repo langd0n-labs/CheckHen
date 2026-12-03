@@ -10,10 +10,7 @@ import handler from '@/pages/api/student/check-in';
 jest.mock('@/lib/request-scope', () => ({ requireScope: jest.fn() }));
 jest.mock('@/lib/event-store', () => ({ appendEvent: jest.fn(), readState: jest.fn() }));
 jest.mock('@/lib/anonymousNames', () => ({ generateUniqueAnonymousName: jest.fn() }));
-// No chat name chosen earlier in the course.
-jest.mock('@/lib/prisma', () => ({
-  prisma: { participationEvent: { findFirst: jest.fn().mockResolvedValue(null) } },
-}));
+jest.mock('@/lib/prisma', () => ({ prisma: {} }));
 jest.mock('@/lib/portal-binding', () => ({
   bindDevice: jest.fn(),
   revokeDevice: jest.fn(),

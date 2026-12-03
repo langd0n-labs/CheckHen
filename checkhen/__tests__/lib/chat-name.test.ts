@@ -15,6 +15,7 @@ it.each([
   ['a right-to-left override', 'Owl‮wol'],
   ['a control character', 'Owl\u0007'],
   ['a name over 32 characters', 'x'.repeat(33)],
+  ['only a zero-width joiner', '\u200D'],
 ])('refuses %s', (_label, raw) => {
   expect(() => normalizeChatName(raw)).toThrow(ChatNameError);
 });
@@ -34,4 +35,11 @@ it('makes up a name that no name in use matches, ignoring case', () => {
   const name = madeUpChatName(['admiring panda']);
   random.mockRestore();
   expect(chatNameKey(name)).not.toBe('admiring panda');
+});
+
+it('numbers a made-up name when every draw is taken', () => {
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  const name = madeUpChatName(['admiring panda']);
+  random.mockRestore();
+  expect(name).toBe('Admiring Panda 2');
 });

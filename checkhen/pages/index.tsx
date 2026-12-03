@@ -86,9 +86,9 @@ export default function HomePage() {
   } | null>(null);
   const [checkInResolved, setCheckInResolved] = useState(false);
   const [anonymousName, setAnonymousName] = useState<string | null>(null);
-  // The name the student last saw, so a reset by the instructor can be announced.
-  const anonymousNameRef = useRef<string | null>(null);
-  anonymousNameRef.current = anonymousName;
+  // The latest name change this page has seen, so each reset by the instructor is
+  // announced once and the student's own renames never are.
+  const seenNameChangeRef = useRef<string | null>(null);
   const [chatNameOpen, setChatNameOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -163,16 +163,18 @@ export default function HomePage() {
     const response = await fetch('/api/student/get-anonymous-name');
     if (response.ok) {
       const data = await response.json();
-      const previous = anonymousNameRef.current;
-      if (previous && data.anonymousName !== previous) {
-        notifications.show({
-          color: 'yellow',
-          title: 'Your chat name changed',
-          message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
-          autoClose: 10000,
-        });
+      const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
+      if (change && change.id !== seenNameChangeRef.current) {
+        seenNameChangeRef.current = change.id;
+        if (change.reset) {
+          notifications.show({
+            color: 'yellow',
+            title: 'Your chat name changed',
+            message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
+            autoClose: 10000,
+          });
+        }
       }
-      anonymousNameRef.current = data.anonymousName;
       setAnonymousName(data.anonymousName);
     }
   };
@@ -307,6 +309,7 @@ export default function HomePage() {
           const date = d.classId ? new Date() : null; // class name comes from startup
           setCurrentClassName(d.className ?? '');
           setAnonymousName(d.anonymousName);
+          seenNameChangeRef.current = d.nameChangeId ?? null;
           setHandRaised(d.handRaised);
           setMessages(d.messages);
           prevClassNameRef.current = d.className ?? '';
@@ -338,6 +341,7 @@ export default function HomePage() {
         .then((response) => setUplinkUnavailable(!response.ok))
         .catch(() => setUplinkUnavailable(true));
       fetchAllChatMessages();
+      fetchAnonymousName();
       fetchHandRaiseStatus();
       fetchExamState();
     }, 10000);
@@ -538,7 +542,6 @@ export default function HomePage() {
           </Group>
           <Group gap={isPhone ? 4 : 'sm'} wrap="nowrap">
             {anonymousName && (
-              // The student's anonymous name never truncates; the class name does instead.
               <Tooltip label="Change your chat name">
                 <Badge
                   component="button"
@@ -550,8 +553,11 @@ export default function HomePage() {
                   color="buBlue"
                   tt="none"
                   rightSection={<Pencil size={12} />}
-                  style={{ flexShrink: 0, overflow: 'visible', cursor: 'pointer', minHeight: 44 }}
-                  styles={{ label: { overflow: 'visible' } }}
+                  title={anonymousName}
+                  // Made-up names fit whole; a long chosen name is cut short here and
+                  // shown in full in the dialog and the label.
+                  maw={isPhone ? '11rem' : '16rem'}
+                  style={{ flexShrink: 0, cursor: 'pointer', minHeight: 44 }}
                 >
                   {anonymousName}
                 </Badge>
@@ -562,10 +568,8 @@ export default function HomePage() {
                 opened={chatNameOpen}
                 currentName={anonymousName}
                 onClose={() => setChatNameOpen(false)}
-                onChanged={(name) => {
-                  anonymousNameRef.current = name;
-                  setAnonymousName(name);
-                }}
+                // Read the name back: a reset may have landed after this save.
+                onChanged={() => fetchAnonymousName()}
               />
             )}
             {isPhone ? (

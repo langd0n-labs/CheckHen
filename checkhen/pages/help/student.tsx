@@ -62,7 +62,8 @@ export default function StudentHelp() {
               <Text>
                 To choose your own chat name, select your name at the top of the class page.
                 Everyone in the class sees it, and your instructor sees who chose it. It stays
-                for the rest of the course. Your instructor can reset it to a made-up name.
+                for the rest of the course, unless someone else in a later class already has
+                it. Your instructor can reset it to a made-up name.
               </Text>
               <Text>
                 Your instructor can hide a message: it disappears for everyone, including the

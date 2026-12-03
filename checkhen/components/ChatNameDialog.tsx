@@ -67,7 +67,7 @@ export function ChatNameDialog({
           </Alert>
           <TextInput
             label="Chat name"
-            description="Your name stays for this course's later classes too."
+            description="Your name stays for this course's later classes too, unless someone there already has it."
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
             error={error}
