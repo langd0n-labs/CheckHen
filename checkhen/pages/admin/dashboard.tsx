@@ -450,6 +450,47 @@ export default function AdminDashboard() {
       });
   };
 
+  // Students whose reset is in flight, so a second click sends nothing.
+  const [resettingNames, setResettingNames] = useState<string[]>([]);
+  const resetChatName = async (userId: string) => {
+    if (resettingNames.includes(userId)) return;
+    setResettingNames((ids) => [...ids, userId]);
+    try {
+      const response = await fetch('/api/admin/reset-chat-name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      // A 4xx is a refusal; anything else may follow a saved reset, so it is unconfirmed.
+      if (response.ok && typeof data.anonymousName === 'string' && data.anonymousName.trim()) {
+        notifications.show({
+          title: 'Chat name reset',
+          message: `The student is now ${data.anonymousName}, on their earlier messages too.`,
+        });
+      } else if (response.status >= 400 && response.status < 500) {
+        notifications.show({
+          title: 'Error',
+          message: data.message || 'Could not reset the chat name',
+          color: 'red',
+        });
+      } else {
+        throw new Error('Unconfirmed reset');
+      }
+    } catch {
+      // The reset may have been saved before the connection failed: show the chat as
+      // it is now instead of guessing.
+      notifications.show({
+        title: 'Reset not confirmed',
+        message: 'Could not confirm the reset. Check the name in the chat.',
+        color: 'yellow',
+      });
+      fetchAllChatMessages();
+    } finally {
+      setResettingNames((ids) => ids.filter((id) => id !== userId));
+    }
+  };
+
   const projectionTicket = async (): Promise<string | null> => {
     const response = await fetch('/api/admin/projection-ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
     if (!response.ok) {
@@ -1173,6 +1214,7 @@ export default function AdminDashboard() {
                         {!msg.hidden && (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="light"
                             aria-label={`Show message from ${msg.userId ? instructorLabel(msg.user) : 'Instructor'} on all screens`}
                             onClick={() =>
@@ -1188,6 +1230,7 @@ export default function AdminDashboard() {
                         {msg.hidden ? (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="subtle"
                             color="green"
                             onClick={() => unhideMessage(msg.id)}
@@ -1197,6 +1240,7 @@ export default function AdminDashboard() {
                         ) : (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="subtle"
                             color="orange"
                             onClick={() => hideMessage(msg.id)}
@@ -1206,11 +1250,23 @@ export default function AdminDashboard() {
                         )}
                         {msg.userId && !msg.fromInstructor && <Button
                           size="xs"
+                          mih={44}
                           variant="subtle"
                           color="red"
                           onClick={() => msg.userId && muteStudent(msg.userId)}
                         >
                           Mute student
+                        </Button>}
+                        {msg.userId && !msg.fromInstructor && <Button
+                          size="xs"
+                          mih={44}
+                          variant="subtle"
+                          color="grape"
+                          aria-label={`Reset the chat name ${msg.anonymousName || ''} to a made-up name`}
+                          loading={resettingNames.includes(msg.userId)}
+                          onClick={() => msg.userId && resetChatName(msg.userId)}
+                        >
+                          Reset name
                         </Button>}
                       </Group>
                     </Paper>

@@ -8,6 +8,7 @@ import {
   HelpCircle,
   LayoutDashboard,
   LogOut,
+  Pencil,
   Send,
   User,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
+import { ChatNameDialog } from '@/components/ChatNameDialog';
 import jumpClasses from '@/components/ChatJump.module.css';
 import { StudentCheck } from '@/components/StudentCheck';
 import { takesACourse } from '@/lib/course-roles';
@@ -84,6 +86,12 @@ export default function HomePage() {
   } | null>(null);
   const [checkInResolved, setCheckInResolved] = useState(false);
   const [anonymousName, setAnonymousName] = useState<string | null>(null);
+  // Name reads can overlap (socket, poll, after a save) and return out of order. Each
+  // carries the session's revision; an older one is ignored. Each reset by the
+  // instructor is announced once.
+  const nameRevisionRef = useRef(-1);
+  const announcedResetsRef = useRef(new Set<string>());
+  const [chatNameOpen, setChatNameOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [classEnded, setClassEnded] = useState(false);
@@ -155,10 +163,22 @@ export default function HomePage() {
   // Fetch anonymous name
   const fetchAnonymousName = async () => {
     const response = await fetch('/api/student/get-anonymous-name');
-    if (response.ok) {
-      const data = await response.json();
-      setAnonymousName(data.anonymousName);
+    if (!response.ok) return;
+    const data = await response.json();
+    // A read of an older session state must not replace a newer one.
+    if (!Number.isSafeInteger(data.revision) || data.revision < nameRevisionRef.current) return;
+    nameRevisionRef.current = data.revision;
+    const change: { id: string; reset: boolean } | null = data.nameChange ?? null;
+    if (change?.reset && !announcedResetsRef.current.has(change.id)) {
+      announcedResetsRef.current.add(change.id);
+      notifications.show({
+        color: 'yellow',
+        title: 'Your chat name changed',
+        message: `Your instructor reset your chat name. You are now ${data.anonymousName}.`,
+        autoClose: 10000,
+      });
     }
+    setAnonymousName(data.anonymousName);
   };
 
   // Fetches the current hand raise status for the user
@@ -291,6 +311,9 @@ export default function HomePage() {
           const date = d.classId ? new Date() : null; // class name comes from startup
           setCurrentClassName(d.className ?? '');
           setAnonymousName(d.anonymousName);
+          // A reset from before this page loaded is not news.
+          if (d.nameChangeId) announcedResetsRef.current.add(d.nameChangeId);
+          if (Number.isSafeInteger(d.revision) && d.revision >= 0) nameRevisionRef.current = d.revision;
           setHandRaised(d.handRaised);
           setMessages(d.messages);
           prevClassNameRef.current = d.className ?? '';
@@ -322,6 +345,7 @@ export default function HomePage() {
         .then((response) => setUplinkUnavailable(!response.ok))
         .catch(() => setUplinkUnavailable(true));
       fetchAllChatMessages();
+      fetchAnonymousName();
       fetchHandRaiseStatus();
       fetchExamState();
     }, 10000);
@@ -368,6 +392,8 @@ export default function HomePage() {
     ws.current?.on('chat-jump', jump);
     ws.current?.on('fetch-messages', () => {
       fetchAllChatMessages();
+      // A chat name change also refreshes the chat; the instructor may have reset ours.
+      if (isCheckedInRef.current) fetchAnonymousName();
     });
 
     ws.current?.on('exam-status-update', fetchExamState);
@@ -485,6 +511,29 @@ export default function HomePage() {
     );
   }
 
+  // The student's chat name, which opens the dialog to change it. Phones show it above
+  // the chat, where it has the full width; the header has no room left there.
+  const nameBadge = (
+    <Tooltip label="Change your chat name">
+      <Badge
+        component="button"
+        type="button"
+        onClick={() => setChatNameOpen(true)}
+        aria-label={`Your chat name is ${anonymousName}. Change it`}
+        title={anonymousName ?? undefined}
+        size={isPhone ? 'md' : 'lg'}
+        variant="light"
+        color="buBlue"
+        tt="none"
+        rightSection={<Pencil size={12} />}
+        maw={isPhone ? '100%' : '16rem'}
+        style={{ flexShrink: isPhone ? 1 : 0, minWidth: 0, cursor: 'pointer', minHeight: 44 }}
+      >
+        {anonymousName}
+      </Badge>
+    </Tooltip>
+  );
+
   // Main checked-in view - Split screen layout
   return (
     <Box style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -519,18 +568,15 @@ export default function HomePage() {
             </div>
           </Group>
           <Group gap={isPhone ? 4 : 'sm'} wrap="nowrap">
+            {anonymousName && !isPhone && nameBadge}
             {anonymousName && (
-              // The student's anonymous name never truncates; the class name does instead.
-              <Badge
-                size={isPhone ? 'md' : 'lg'}
-                variant="light"
-                color="buBlue"
-                tt="none"
-                style={{ flexShrink: 0, overflow: 'visible' }}
-                styles={{ label: { overflow: 'visible' } }}
-              >
-                {anonymousName}
-              </Badge>
+              <ChatNameDialog
+                opened={chatNameOpen}
+                currentName={anonymousName}
+                onClose={() => setChatNameOpen(false)}
+                // Read the name back: a reset may have landed after this save.
+                onChanged={() => fetchAnonymousName()}
+              />
             )}
             {isPhone ? (
               <>
@@ -733,6 +779,14 @@ export default function HomePage() {
             <Text size="sm" c="dimmed">
               Messages are shown with anonymous names
             </Text>
+            {isPhone && anonymousName && (
+              <Group gap="xs" wrap="nowrap" mt={4} style={{ minWidth: 0 }}>
+                <Text size="sm" style={{ flexShrink: 0 }}>
+                  You appear as
+                </Text>
+                {nameBadge}
+              </Group>
+            )}
           </Paper>
 
           {/* Messages */}

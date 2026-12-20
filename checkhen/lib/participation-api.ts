@@ -1,6 +1,6 @@
 import { instructorLabel, primaryName } from '@/lib/name-label';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { generateUniqueAnonymousName } from './anonymousNames';
+import { ChatNameError, madeUpChatName, normalizeChatName } from './chat-name';
 import { instructorChat, studentChat } from './chat-view';
 import {
   answerCheck,
@@ -48,6 +48,8 @@ const writes = new Set([
   'hide-chat',
   'unhide-chat',
   'mute-student',
+  'set-chat-name',
+  'reset-chat-name',
   'open-check',
   'close-check',
   'answer-check',
@@ -91,6 +93,12 @@ export function participationHandler(action: string, adminOnly = false) {
       res.setHeader('Retry-After', '60');
       return res.status(429).json({ message: 'Too many requests. Wait a minute, then try again.' });
     }
+    // Instructors have no general write limit; resets have their own, checked before
+    // the session is read.
+    if (action === 'reset-chat-name' && !allowStudentWrite(user.id, action)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ message: 'Too many resets. Wait a minute, then try again.' });
+    }
     const state = await readState(prisma, scope);
     const active =
       !state.endedAt && selected.createdAt.getTime() + selected.duration * 60000 > Date.now();
@@ -107,6 +115,10 @@ export function participationHandler(action: string, adminOnly = false) {
       userId: string | null = user.id
     ) => appendEvent(prisma, { ...scope, actorId: user.id, userId, kind, payload });
     const json = (value: unknown) => res.status(200).json({ message: JSON.stringify(value) });
+    // A candidate only: the store picks the name under the session lock, preferring
+    // the student's name in this session and their chosen name in this course.
+    const checkInName = async () =>
+      checkIn?.anonymousName ?? madeUpChatName(state.attendance.map((entry) => entry.anonymousName));
     if (writes.has(action) && !active && action !== 'check-out')
       return res.status(400).json({ message: 'No active class' });
     if (
@@ -121,9 +133,7 @@ export function participationHandler(action: string, adminOnly = false) {
       // Hosted mode has no access point: joining is self-reported attendance, which the
       // instructor's roll call confirms or corrects.
       if (action === 'check-in' && !checkIn?.isPresent) {
-        const anonymousName =
-          checkIn?.anonymousName ??
-          generateUniqueAnonymousName(state.attendance.map((entry) => entry.anonymousName));
+        const anonymousName = await checkInName();
         await append('CHECK_IN', { anonymousName, selfReported: true });
       }
       if (action === 'check-out' && checkIn?.isPresent) await append('CHECK_OUT');
@@ -137,9 +147,7 @@ export function participationHandler(action: string, adminOnly = false) {
       try {
         binding = await bindDevice(req, scope, user);
         if (!checkIn?.isPresent) {
-          const anonymousName =
-            checkIn?.anonymousName ??
-            generateUniqueAnonymousName(state.attendance.map((entry) => entry.anonymousName));
+          const anonymousName = await checkInName();
           await append('CHECK_IN', {
             anonymousName,
             ...(binding ? { deviceIp: binding.ip, deviceMac: binding.mac } : {}),
@@ -372,6 +380,27 @@ export function participationHandler(action: string, adminOnly = false) {
       });
       return res.json({ message: 'Message restored' });
     }
+    if (action === 'set-chat-name' || action === 'reset-chat-name') {
+      const targetId = action === 'set-chat-name' ? user.id : req.body?.userId;
+      if (
+        typeof targetId !== 'string' ||
+        (!state.chatNames?.[targetId] && !state.attendance.some((entry) => entry.userId === targetId))
+      ) {
+        return res.status(404).json({ message: 'Student not found in this class' });
+      }
+      try {
+        const payload =
+          action === 'set-chat-name'
+            ? { anonymousName: normalizeChatName(req.body?.name) }
+            : { reset: true };
+        const event = await append('CHAT_NAME_CHANGED', payload, targetId);
+        return res.json({ anonymousName: event.payload.anonymousName });
+      } catch (error) {
+        if (error instanceof ChatNameError)
+          return res.status(409).json({ message: error.message });
+        throw error;
+      }
+    }
     if (action === 'mute-student') {
       const targetId = req.body?.userId;
       if (
@@ -437,8 +466,14 @@ export function participationHandler(action: string, adminOnly = false) {
       return ownHand ? json(ownHand) : res.status(404).json({ message: 'No hand raise found' });
     }
     if (action === 'get-anonymous-name') {
+      const named = state.chatNames?.[user.id];
+      // nameChange lets the page tell a new reset by the instructor from one it has seen.
       return checkIn
-        ? res.json({ anonymousName: checkIn.anonymousName })
+        ? res.json({
+            anonymousName: checkIn.anonymousName,
+            nameChange: named?.changeId ? { id: named.changeId, reset: named.reset } : null,
+            revision: state.revision,
+          })
         : res.status(404).json({ message: 'Not checked in' });
     }
     // How many students want a slower pace is for the instructor only.
@@ -453,6 +488,8 @@ export function participationHandler(action: string, adminOnly = false) {
         className: selected.name,
         classColor: selected.color,
         anonymousName: checkIn?.anonymousName ?? null,
+        nameChangeId: state.chatNames?.[user.id]?.changeId ?? null,
+        revision: state.revision,
         handRaised: !!ownHand,
         messages: checkIn ? studentChat(state.messages.slice(-100), user.id) : [],
       });
