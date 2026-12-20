@@ -1214,6 +1214,7 @@ export default function AdminDashboard() {
                         {!msg.hidden && (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="light"
                             aria-label={`Show message from ${msg.userId ? instructorLabel(msg.user) : 'Instructor'} on all screens`}
                             onClick={() =>
@@ -1229,6 +1230,7 @@ export default function AdminDashboard() {
                         {msg.hidden ? (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="subtle"
                             color="green"
                             onClick={() => unhideMessage(msg.id)}
@@ -1238,6 +1240,7 @@ export default function AdminDashboard() {
                         ) : (
                           <Button
                             size="xs"
+                            mih={44}
                             variant="subtle"
                             color="orange"
                             onClick={() => hideMessage(msg.id)}
@@ -1247,6 +1250,7 @@ export default function AdminDashboard() {
                         )}
                         {msg.userId && !msg.fromInstructor && <Button
                           size="xs"
+                          mih={44}
                           variant="subtle"
                           color="red"
                           onClick={() => msg.userId && muteStudent(msg.userId)}
@@ -1255,6 +1259,7 @@ export default function AdminDashboard() {
                         </Button>}
                         {msg.userId && !msg.fromInstructor && <Button
                           size="xs"
+                          mih={44}
                           variant="subtle"
                           color="grape"
                           aria-label={`Reset the chat name ${msg.anonymousName || ''} to a made-up name`}
